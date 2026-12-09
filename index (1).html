@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Finsta Quiz Maker</title>
+<style>
+:root{--bg:#fdeef2;--card:#fff9fb;--ink:#4a2433;--mute:#8d6676;--accent:#e8788f;--accent2:#c95d78;--soft:#f8d3dd;--line:#f2c4d1;--ok:#5fae8a;--bad:#d9667a;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#2a1820;--card:#38222c;--ink:#fbe6ed;--mute:#c79aaa;--soft:#4a2c38;--line:#5c3847;--accent:#f08ea3;--accent2:#f4a3b5;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Georgia,serif;min-height:100vh;display:flex;justify-content:center;padding:20px 16px}
+main{width:100%;max-width:520px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:24px;padding:24px 20px;margin-bottom:16px}
+h1{font-size:1.9rem;line-height:1.15;margin:0 0 10px}h2{font-size:1.15rem;margin:16px 0 10px}
+p,.note{color:var(--mute);line-height:1.5;margin:0 0 14px;font-family:system-ui,sans-serif}
+.note{font-size:.85rem}
+.tag{display:inline-block;background:var(--soft);color:var(--accent2);font:700 .72rem system-ui,sans-serif;letter-spacing:.1em;padding:5px 12px;border-radius:99px;margin-bottom:12px;text-transform:uppercase}
+input{width:100%;font:1rem system-ui,sans-serif;padding:12px;border-radius:14px;border:2px solid var(--line);background:var(--bg);color:var(--ink);margin-bottom:10px}
+input:focus{outline:none;border-color:var(--accent)}
+button{font:700 1rem system-ui,sans-serif;cursor:pointer;border:0;border-radius:14px;padding:13px 18px;background:var(--accent);color:#fff;width:100%;margin-bottom:8px}
+button.alt{background:var(--soft);color:var(--ink)}button:disabled{opacity:.5}
+.qb{border:2px dashed var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.round{font:700 .72rem system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--accent2);margin-bottom:8px}
+.q{font-size:1.2rem;font-weight:700;margin:0 0 14px}
+.opt{text-align:left;background:var(--bg);color:var(--ink);border:2px solid var(--line);font-weight:600}
+.opt.right{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 22%,var(--card))}
+.opt.wrong{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 22%,var(--card))}
+.score{font-size:3rem;font-weight:700;color:var(--accent2);margin:4px 0 12px}
+.board{list-style:none;padding:0;margin:0 0 10px;font-family:system-ui,sans-serif}
+.board li{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;margin-bottom:6px;background:var(--bg)}
+.board li.me{background:var(--soft);border:2px solid var(--accent);font-weight:700}
+.rk{width:34px;font-weight:700;color:var(--accent2)}.nm{flex:1;overflow-wrap:anywhere}
+.lnk{word-break:break-all;background:var(--bg);border-radius:12px;padding:10px;font:.85rem monospace;margin-bottom:8px}
+.bar{display:flex;align-items:center;gap:8px;font:.85rem system-ui,sans-serif;margin-bottom:5px}
+.bar i{display:block;height:10px;border-radius:6px;background:var(--line);min-width:2px}.bar.ok i{background:var(--ok)}
+.bar span{flex:1;overflow-wrap:anywhere}
+details{font:.9rem system-ui,sans-serif;margin-bottom:6px}summary{cursor:pointer;padding:6px 0}
+a{color:var(--accent2)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const FIREBASE = { apiKey: "AIzaSyA72EFHiwZfA_2ikR_K4sqBmm_bC9H0vFw", projectId: "finstaquiz" };
+const MAXQ = 20;
+const BASE = "https://firestore.googleapis.com/v1/projects/" + FIREBASE.projectId + "/databases/(default)/documents";
+const app = document.getElementById("app");
+const S = v => ({ stringValue: String(v) }), I = v => ({ integerValue: String(v) });
+const api = (path, opt) => fetch(BASE + path + (path.includes("?") ? "&" : "?") + "key=" + FIREBASE.apiKey, opt);
+const post = (path, fields) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fields }) });
+const doc = d => { const o = { id: decodeURIComponent(d.name.split("/").pop()) }; for (const k in d.fields) { const f = d.fields[k]; o[k] = f.stringValue !== undefined ? f.stringValue : +f.integerValue; } return o; };
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+const card = () => { const c = el("section", "card"); app.append(c); return c; };
+const rid = (n, set) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => set[b % set.length]).join("");
+const sha = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
+const shuffle = a => { a = a.slice(); for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
+const keyOf = n => n.toLowerCase().replace(/^@/, "").replace(/\s+/g, " ").replace(/\//g, "").trim();
+const inp = (ph, max) => { const i = el("input"); i.placeholder = ph; i.maxLength = max; i.autocomplete = "off"; return i; };
+const btn = (t, alt, fn) => { const b = el("button", alt ? "alt" : "", t); b.onclick = fn; return b; };
+const here = location.origin + location.pathname;
+const P = new URLSearchParams(location.search);
+
+function homeLink(c){ const a = el("a", null, "Make your own Finsta quiz"); a.href = here; const p = el("p", "note"); p.append(a); c.append(p); }
+
+/* ---------- CREATE ---------- */
+function home() {
+  app.innerHTML = ""; const c = card();
+  c.append(el("span", "tag", "Finsta Quiz Maker"), el("h1", null, "Make your own Finsta quiz"),
+    el("p", null, "Add your questions, get a link, post it on your story. You’ll see who took it and where they went wrong."));
+  const title = inp("Quiz title (e.g. How well do you know Sam?)", 60); c.append(title);
+  const list = el("div"), blocks = [], err = el("div", "note"), count = el("div", "note");
+  err.style.color = "var(--bad)"; c.append(list);
+  const num = () => { blocks.forEach((b, i) => b.firstChild.textContent = "Question " + (i + 1)); count.textContent = blocks.length + " / " + MAXQ + " questions"; add.disabled = blocks.length >= MAXQ; };
+  const add = btn("+ Add a question", true, () => {
+    if (blocks.length >= MAXQ) return;
+    const b = el("div", "qb"), q = inp("Question", 150), a = inp("Correct answer", 60);
+    const w = [1, 2, 3].map(n => inp("Wrong option " + n + (n > 1 ? " (optional)" : ""), 60));
+    b.append(el("div", "round"), q, a, ...w, btn("Remove question", true, () => { blocks.splice(blocks.indexOf(b), 1); b.remove(); num(); }));
+    b.f = { q, a, w }; blocks.push(b); list.append(b); num();
+  });
+  const go = btn("Create my quiz", false, async () => {
+    err.textContent = ""; const t = title.value.trim();
+    if (!t) { err.textContent = "Give your quiz a title."; return; }
+    if (!blocks.length) { err.textContent = "Add at least one question."; return; }
+    const qs = [];
+    for (const [i, b] of blocks.entries()) {
+      const q = b.f.q.value.trim(), a = b.f.a.value.trim();
+      const w = [...new Set(b.f.w.map(x => x.value.trim()).filter(x => x && x !== a))];
+      if (!q || !a || !w.length) { err.textContent = "Question " + (i + 1) + " needs a question, a correct answer and at least one wrong option."; return; }
+      const o = shuffle([a, ...w]); qs.push({ q, o, a: o.indexOf(a) });
+    }
+    go.disabled = true;
+    const id = rid(8, "abcdefghjkmnpqrstuvwxyz23456789"), token = rid(16, "abcdefghjkmnpqrstuvwxyz23456789");
+    try {
+      const r = await post("/quizzes?documentId=" + id, { title: S(t), q: S(JSON.stringify(qs)), rk: S(await sha(token)), t: I(Date.now()) });
+      if (!r.ok) throw 0; created(id, token);
+    } catch (e) { err.textContent = "Couldn’t create the quiz. Try again."; go.disabled = false; }
+  });
+  c.append(count, add, err, go); add.click();
+}
+
+function copyBtn(text) {
+  return btn("Copy", true, async function () { try { await navigator.clipboard.writeText(text); this.textContent = "Copied ✅"; } catch (e) { this.textContent = "Press and hold the link above to copy"; } });
+}
+function created(id, token) {
+  app.innerHTML = ""; const c = card(), q = here + "?quiz=" + id, r = q + "&results=" + token;
+  c.append(el("span", "tag", "Quiz created"), el("h1", null, "You’re live 🎉"),
+    el("h2", null, "1. Share this link on your story"), Object.assign(el("div", "lnk"), { textContent: q }), copyBtn(q),
+    el("h2", null, "2. Save this results link (only you)"), Object.assign(el("div", "lnk"), { textContent: r }), copyBtn(r),
+    el("p", "note", "Don’t lose the results link and don’t post it. It shows who took your quiz and where they went wrong. There’s no way to recover it, so save it in your notes now."));
+}
+
+/* ---------- SHARED ---------- */
+function board(ul, list, total, me) {
+  const all = list.slice().sort((a, b) => b.score - a.score || a.t - b.t); ul.innerHTML = "";
+  all.forEach(e => {
+    const rank = 1 + all.filter(x => x.score > e.score).length, li = el("li", e.id === me ? "me" : "");
+    li.append(el("span", "rk", ["🥇", "🥈", "🥉"][rank - 1] || rank), el("span", "nm", e.name), el("span", null, e.score + "/" + total)); ul.append(li);
+  });
+}
+const loadQuiz = async id => { const r = await api("/quizzes/" + id); if (!r.ok) return null; const q = doc(await r.json()); q.qs = JSON.parse(q.q); return q; };
+const loadAttempts = async id => { const r = await api("/quizzes/" + id + "/attempts?pageSize=300"); if (!r.ok) throw 0; const j = await r.json(); return (j.documents || []).map(doc).map(a => ({ ...a, p: String(a.picks).split(",").map(Number) })); };
+
+/* ---------- TAKE ---------- */
+async function take(id) {
+  app.innerHTML = ""; const c = card(); let quiz;
+  try { quiz = await loadQuiz(id); } catch (e) { c.append(el("p", null, "Couldn’t load this quiz. Check your connection.")); return; }
+  if (!quiz) { c.append(el("p", null, "This quiz doesn’t exist. Check the link.")); homeLink(c); return; }
+  const qs = quiz.qs;
+  c.append(el("span", "tag", "Finsta Quiz"), el("h1", null, quiz.title), el("p", null, qs.length + " questions. One try per name."));
+  const name = inp("Your name or @handle", 30), err = el("div", "note"); err.style.color = "var(--bad)";
+  const start = btn("Start", false, async () => {
+    err.textContent = ""; const nm = name.value.trim(), key = keyOf(nm);
+    if (!key) { err.textContent = "Type your name first."; return; }
+    start.disabled = true;
+    try {
+      const r = await api("/quizzes/" + id + "/attempts/" + encodeURIComponent(key));
+      if (r.ok) { const a = doc(await r.json()); return finish(id, quiz, a.name, a.score, key, true); }
+      if (r.status !== 404) throw 0;
+    } catch (e) { err.textContent = "Couldn’t reach the scoreboard. Try again."; start.disabled = false; return; }
+    run(id, quiz, nm, key);
+  });
+  name.addEventListener("keydown", e => { if (e.key === "Enter") start.click(); });
+  c.append(name, err, start); homeLink(c);
+}
+function run(id, quiz, nm, key) {
+  const qs = quiz.qs, picks = []; let i = 0, score = 0;
+  const draw = () => {
+    app.innerHTML = ""; const c = card(), cur = qs[i];
+    c.append(el("div", "round", "Question " + (i + 1) + " of " + qs.length), el("p", "q", cur.q));
+    const next = btn(i === qs.length - 1 ? "See my result" : "Next", false, () => { if (++i < qs.length) draw(); else finish(id, quiz, nm, score, key, false, picks); });
+    next.style.display = "none"; let locked = false; const bs = [];
+    cur.o.forEach((t, j) => { const b = btn(t, true, () => {
+      if (locked) return; locked = true; picks.push(j);
+      if (j === cur.a) score++; else b.classList.add("wrong");
+      bs[cur.a].classList.add("right"); next.style.display = "block"; });
+      b.classList.add("opt"); bs.push(b); c.append(b); });
+    c.append(next);
+  };
+  draw();
+}
+async function finish(id, quiz, nm, score, key, already, picks) {
+  app.innerHTML = ""; const c = card(), total = quiz.qs.length;
+  c.append(el("span", "tag", "Result"), el("div", null, nm), el("div", "score", score + " / " + total));
+  const st = el("div", "note", already ? "You already took this one, so here’s your saved score." : "Saving your score…"); c.append(st);
+  const ul = el("ul", "board"); c.append(el("h2", null, "Scoreboard"), ul, btn("Refresh scoreboard", true, () => draw()));
+  homeLink(c);
+  const draw = async () => { try { board(ul, await loadAttempts(id), total, key); } catch (e) { st.textContent = "Couldn’t load the scoreboard."; } };
+  if (!already) {
+    try { const r = await post("/quizzes/" + id + "/attempts?documentId=" + encodeURIComponent(key), { name: S(nm), score: I(score), t: I(Date.now()), picks: S(picks.join(",")) });
+      st.textContent = r.status === 409 ? "That name has already taken this quiz." : r.ok ? "Score saved ✅" : "Couldn’t save your score."; } catch (e) { st.textContent = "Couldn’t save your score."; }
+  }
+  draw();
+}
+
+/* ---------- RESULTS (creator only) ---------- */
+async function results(id, token) {
+  app.innerHTML = ""; const c = card(); let quiz, list;
+  try { quiz = await loadQuiz(id); if (!quiz || quiz.rk !== await sha(token)) { c.append(el("p", null, "This results link isn’t valid.")); return; } list = await loadAttempts(id); }
+  catch (e) { c.append(el("p", null, "Couldn’t load results. Check your connection.")); return; }
+  const qs = quiz.qs, n = list.length;
+  c.append(el("span", "tag", "Creator results"), el("h1", null, quiz.title), el("p", null, n + (n === 1 ? " person has" : " people have") + " taken this quiz."));
+  const ul = el("ul", "board"); c.append(el("h2", null, "Scoreboard"), ul); board(ul, list, qs.length, "");
+  const c2 = card(); c2.append(el("h2", null, "Where people went wrong"));
+  if (!n) c2.append(el("p", "note", "Nothing yet. Results appear as people finish."));
+  qs.map((q, k) => ({ q, k, wrong: list.filter(a => a.p[k] !== q.a).length })).sort((a, b) => b.wrong - a.wrong).forEach(r => {
+    if (!n) return; const box = el("div", "qb");
+    box.append(el("div", "round", Math.round(r.wrong / n * 100) + "% got this wrong · Q" + (r.k + 1)), el("p", "q", r.q.q));
+    r.q.o.forEach((t, j) => { const cnt = list.filter(a => a.p[r.k] === j).length, row = el("div", "bar" + (j === r.q.a ? " ok" : ""));
+      const bar = el("i"); bar.style.width = Math.max(2, cnt / n * 120) + "px"; row.append(bar, el("span", null, t + (j === r.q.a ? " ✓" : "") + " — " + cnt)); box.append(row); });
+    c2.append(box);
+  });
+  const c3 = card(); c3.append(el("h2", null, "What each person picked"));
+  list.slice().sort((a, b) => b.score - a.score).forEach(a => {
+    const d = el("details"); d.append(el("summary", null, a.name + " · " + a.score + "/" + qs.length));
+    qs.forEach((q, k) => d.append(el("div", "note", (a.p[k] === q.a ? "✅ " : "❌ ") + q.q + " → " + (q.o[a.p[k]] ?? "?")))); c3.append(d);
+  });
+}
+
+if (P.get("quiz") && P.get("results")) results(P.get("quiz"), P.get("results"));
+else if (P.get("quiz")) take(P.get("quiz"));
+else home();
+</script>
+</body>
+</html>
